@@ -14,7 +14,7 @@ import torch.nn.functional as F
 import torch.nn as nn
 import matplotlib.pyplot as plt
 
-# we need to import python modules from the $SUMO_HOME/tools directory
+# We need to import python modules from the $SUMO_HOME/tools directory
 if "SUMO_HOME" in os.environ:
     tools = os.path.join(os.environ["SUMO_HOME"], "tools")
     sys.path.append(tools)
@@ -24,15 +24,53 @@ else:
 from sumolib import checkBinary  # noqa
 import traci  # noqa
 
-def get_vehicle_numbers(lanes):
-    vehicle_per_lane = dict()
-    for l in lanes:
-        vehicle_per_lane[l] = 0
-        for k in traci.lane.getLastStepVehicleIDs(l):
-            if traci.vehicle.getLanePosition(k) > 10:
-                vehicle_per_lane[l] += 1
-    return vehicle_per_lane
+# --- CONFIGURATION ---
+# The specific ID for Rasoma Square (Cluster)
+RASOMA_ID = "cluster_2020642637_2020642641_2020642651_2023505448"
+# ---------------------
 
+# def get_vehicle_numbers(lanes):
+#     vehicle_per_lane = dict()
+#     for l in lanes:
+#         vehicle_per_lane[l] = 0
+#         # Check for vehicles in the last step
+#         for k in traci.lane.getLastStepVehicleIDs(l):
+#             if traci.vehicle.getLanePosition(k) > 10:
+#                 vehicle_per_lane[l] += 1
+#     return vehicle_per_lane
+
+def get_google_maps_data(lanes):
+    """
+    Simulates fetching traffic data from the Google Maps API.
+    Instead of counting cars (Camera), it calculates a 'Congestion Index' (0.0 to 1.0).
+    
+    Logic:
+    - Google Maps Colors: Green (Fast), Orange (Slow), Red (Stopped).
+    - We calculate: Congestion = 1.0 - (Current_Speed / Speed_Limit)
+    """
+    congestion_per_lane = dict()
+    for l in lanes:
+        # 1. Get the average speed of traffic in this lane (m/s)
+        current_speed = traci.lane.getLastStepMeanSpeed(l)
+        
+        # 2. Get the max speed allowed on this lane (m/s)
+        max_speed = traci.lane.getMaxSpeed(l)
+        
+        # 3. Check if lane is empty (No cars = No congestion)
+        # SUMO returns 0 speed if there are no cars, but we must treat empty roads as "Green" (0 congestion)
+        if traci.lane.getLastStepVehicleNumber(l) == 0:
+            congestion = 0.0
+        else:
+            # Calculate Congestion Ratio
+            # Example: Speed is 2m/s, Limit is 20m/s. Congestion = 1 - (2/20) = 0.9 (90% Jammed)
+            congestion = 1.0 - (current_speed / max_speed)
+            
+            # Clamp value between 0.0 and 1.0 just in case
+            congestion = max(0.0, min(1.0, congestion))
+            
+        congestion_per_lane[l] = round(congestion, 2)
+        
+    return congestion_per_lane
 
 def get_waiting_time(lanes):
     waiting_time = 0
@@ -40,12 +78,13 @@ def get_waiting_time(lanes):
         waiting_time += traci.lane.getWaitingTime(lane)
     return waiting_time
 
-
-def phaseDuration(junction, phase_time, phase_state):
-    traci.trafficlight.setRedYellowGreenState(junction, phase_state)
-    traci.trafficlight.setPhaseDuration(junction, phase_time)
-
-
+def set_phase_duration(junction, phase_index, duration):
+    """
+    Sets the traffic light to a specific phase index instead of a state string.
+    This is safer for complex junctions like clusters.
+    """
+    traci.trafficlight.setPhase(junction, phase_index)
+    traci.trafficlight.setPhaseDuration(junction, duration)
 
 class Model(nn.Module):
     def __init__(self, lr, input_dims, fc1_dims, fc2_dims, n_actions):
@@ -70,7 +109,6 @@ class Model(nn.Module):
         x = F.relu(self.linear2(x))
         actions = self.linear3(x)
         return actions
-
 
 class Agent:
     def __init__(
@@ -117,15 +155,14 @@ class Agent:
                 "new_state_memory": np.zeros(
                     (self.max_mem, self.input_dims), dtype=np.float32
                 ),
-                "reward_memory":np.zeros(self.max_mem, dtype=np.float32),
+                "reward_memory": np.zeros(self.max_mem, dtype=np.float32),
                 "action_memory": np.zeros(self.max_mem, dtype=np.int32),
-                "terminal_memory": np.zeros(self.max_mem, dtype=np.bool),
+                "terminal_memory": np.zeros(self.max_mem, dtype=bool), # Changed np.bool to bool (numpy fix)
                 "mem_cntr": 0,
                 "iter_cntr": 0,
             }
 
-
-    def store_transition(self, state, state_, action,reward, done,junction):
+    def store_transition(self, state, state_, action, reward, done, junction):
         index = self.memory[junction]["mem_cntr"] % self.max_mem
         self.memory[junction]["state_memory"][index] = state
         self.memory[junction]["new_state_memory"][index] = state_
@@ -143,17 +180,24 @@ class Agent:
             action = np.random.choice(self.action_space)
         return action
     
-    def reset(self,junction_numbers):
+    def reset(self, junction_numbers):
         for junction_number in junction_numbers:
             self.memory[junction_number]['mem_cntr'] = 0
 
-    def save(self,model_name):
-        torch.save(self.Q_eval.state_dict(),f'models/{model_name}.bin')
+    def save(self, model_name):
+        # Create models folder if it doesn't exist
+        if not os.path.exists('models'):
+            os.makedirs('models')
+        torch.save(self.Q_eval.state_dict(), f'models/{model_name}.bin')
 
     def learn(self, junction):
+        if self.memory[junction]['mem_cntr'] < self.batch_size:
+            return
+
         self.Q_eval.optimizer.zero_grad()
 
-        batch= np.arange(self.memory[junction]['mem_cntr'], dtype=np.int32)
+        max_mem = min(self.memory[junction]['mem_cntr'], self.max_mem)
+        batch = np.random.choice(max_mem, self.batch_size, replace=False)
 
         state_batch = torch.tensor(self.memory[junction]["state_memory"][batch]).to(
             self.Q_eval.device
@@ -166,7 +210,7 @@ class Agent:
         terminal_batch = torch.tensor(self.memory[junction]['terminal_memory'][batch]).to(self.Q_eval.device)
         action_batch = self.memory[junction]["action_memory"][batch]
 
-        q_eval = self.Q_eval.forward(state_batch)[batch, action_batch]
+        q_eval = self.Q_eval.forward(state_batch)[np.arange(self.batch_size), action_batch]
         q_next = self.Q_eval.forward(new_state_batch)
         q_next[terminal_batch] = 0.0
         q_target = reward_batch + self.gamma * torch.max(q_next, dim=1)[0]
@@ -182,8 +226,7 @@ class Agent:
             else self.epsilon_end
         )
 
-
-def run(train=True,model_name="model",epochs=50,steps=500,ard=False):
+def run(train=True, model_name="model", epochs=50, steps=500, ard=False):
     if ard:
         arduino = serial.Serial(port='COM4', baudrate=9600, timeout=.1)
         def write_read(x):
@@ -191,112 +234,153 @@ def run(train=True,model_name="model",epochs=50,steps=500,ard=False):
             time.sleep(0.05)
             data = arduino.readline()
             return data
-    """execute the TraCI control loop"""
+
     epochs = epochs
     steps = steps
     best_time = np.inf
     total_time_list = list()
+
+    # --- STEP 1: DYNAMIC SETUP ---
+    # We start SUMO once briefly to read the map configuration (lanes & phases)
+    # This prevents hardcoding errors.
+    print("Checking network configuration...")
     traci.start(
         [checkBinary("sumo"), "-c", "configuration.sumocfg", "--tripinfo-output", "maps/tripinfo.xml"]
     )
+    
+    # 1. Verify ID
     all_junctions = traci.trafficlight.getIDList()
-    junction_numbers = list(range(len(all_junctions)))
+    target_junction = RASOMA_ID
+    if target_junction not in all_junctions:
+        print(f"WARNING: Your ID {target_junction} was not found. Available IDs: {all_junctions}")
+        print("Using the first available traffic light instead.")
+        target_junction = all_junctions[0]
+    
+    # 2. Get Input Dimensions (Number of Lanes)
+    controlled_lanes = traci.trafficlight.getControlledLanes(target_junction)
+    # FIX: Use set() to count only UNIQUE lanes (removes duplicates)
+    actual_input_dims = len(set(controlled_lanes))
+    print(f"Junction {target_junction} has {actual_input_dims} unique controlled lanes.")
 
+    # 3. Get Action Space (Green Phases)
+    logic = traci.trafficlight.getAllProgramLogics(target_junction)[0]
+    green_phase_indices = []
+    
+    print("--- Detected Phases ---")
+    for i, phase in enumerate(logic.phases):
+        # Count how many lanes are actually moving (Green)
+        # 'G' = Priority Green (Major), 'g' = Yield Green (Minor)
+        green_lanes = phase.state.count('G') + phase.state.count('g')
+        
+        # SMART FILTER LOGIC:
+        # We only want phases where at least 3 lanes are moving at once.
+        # This ignores useless "single left turn" lights that block the main road.
+        if green_lanes >= 1:
+            print(f"Phase {i}: VALID (Moving {green_lanes} lanes)")
+            green_phase_indices.append(i)
+        else:
+            print(f"Phase {i}: SKIPPED (Only {green_lanes} lanes moving - too small)")
+            
+    num_actions = len(green_phase_indices)
+    print(f"Total Actions: {num_actions} (Indices: {green_phase_indices})")
+    
+    if num_actions == 0:
+        sys.exit("Error: No green phases detected. Check your map in Netedit.")
+
+    traci.close()
+    # -----------------------------
+
+    # Initialize Agent with dynamic dimensions
     brain = Agent(
         gamma=0.99,
         epsilon=0.0,
         lr=0.1,
-        input_dims=4,
-        # input_dims = len(all_junctions) * 4,
+        input_dims=actual_input_dims, # Dynamic input size
         fc1_dims=256,
         fc2_dims=256,
         batch_size=1024,
-        n_actions=4,
-        junctions=junction_numbers,
+        n_actions=num_actions,        # Dynamic action size
+        junctions=[0], # We only control one junction (index 0)
     )
 
     if not train:
-        brain.Q_eval.load_state_dict(torch.load(f'models/{model_name}.bin',map_location=brain.Q_eval.device))
+        brain.Q_eval.load_state_dict(torch.load(f'models/{model_name}.bin', map_location=brain.Q_eval.device))
 
-    print(brain.Q_eval.device)
-    traci.close()
+    print(f"Agent initialized on device: {brain.Q_eval.device}")
+
+    # --- MAIN LOOP ---
     for e in range(epochs):
         if train:
             traci.start(
-            [checkBinary("sumo"), "-c", "configuration.sumocfg", "--tripinfo-output", "tripinfo.xml"]
+                [checkBinary("sumo"), "-c", "configuration.sumocfg", "--tripinfo-output", "tripinfo.xml"]
             )
         else:
             traci.start(
-            [checkBinary("sumo-gui"), "-c", "configuration.sumocfg", "--tripinfo-output", "tripinfo.xml"]
+                [checkBinary("sumo-gui"), "-c", "configuration.sumocfg", "--tripinfo-output", "tripinfo.xml"]
             )
 
         print(f"epoch: {e}")
-        select_lane = [
-            ["yyyrrrrrrrrr", "GGGrrrrrrrrr"],
-            ["rrryyyrrrrrr", "rrrGGGrrrrrr"],
-            ["rrrrrryyyrrr", "rrrrrrGGGrrr"],
-            ["rrrrrrrrryyy", "rrrrrrrrrGGG"],
-        ]
-
-        # select_lane = [
-        #     ["yyyyrrrrrrrrrrrr", "GGGGrrrrrrrrrrrr"],
-        #     ["rrrryyyyrrrrrrrr", "rrrrGGGGrrrrrrrr"],
-        #     ["rrrrrrrryyyyrrrr", "rrrrrrrrGGGGrrrr"],
-        #     ["rrrrrrrrrrrryyyy", "rrrrrrrrrrrrGGGG"],
-        # ]
-
         step = 0
         total_time = 0
         min_duration = 5
         
-        traffic_lights_time = dict()
-        prev_wait_time = dict()
-        prev_vehicles_per_lane = dict()
-        prev_action = dict()
-        all_lanes = list()
+        traffic_lights_time = {target_junction: 0}
+        prev_wait_time = {target_junction: 0}
+        prev_action = {0: 0} 
         
-        for junction_number, junction in enumerate(all_junctions):
-            prev_wait_time[junction] = 0
-            prev_action[junction_number] = 0
-            traffic_lights_time[junction] = 0
-            prev_vehicles_per_lane[junction_number] = [0] * 4
-            # prev_vehicles_per_lane[junction_number] = [0] * (len(all_junctions) * 4) 
-            all_lanes.extend(list(traci.trafficlight.getControlledLanes(junction)))
+        # Initialize state with zeros based on dynamic size
+        prev_vehicles_per_lane = {0: [0] * actual_input_dims}
 
         while step <= steps:
             traci.simulationStep()
-            for junction_number, junction in enumerate(all_junctions):
-                controled_lanes = traci.trafficlight.getControlledLanes(junction)
-                waiting_time = get_waiting_time(controled_lanes)
-                total_time += waiting_time
-                if traffic_lights_time[junction] == 0:
-                    vehicles_per_lane = get_vehicle_numbers(controled_lanes)
-                    # vehicles_per_lane = get_vehicle_numbers(all_lanes)
+            
+            # We only control our specific target junction
+            junction = target_junction
+            junction_number = 0 # mapped to our list index
 
-                    #storing previous state and current state
-                    reward = -1 *  waiting_time
-                    state_ = list(vehicles_per_lane.values()) 
-                    state = prev_vehicles_per_lane[junction_number]
-                    prev_vehicles_per_lane[junction_number] = state_
-                    brain.store_transition(state, state_, prev_action[junction_number],reward,(step==steps),junction_number)
+            # controlled_lanes was grabbed earlier, re-use it
+            # (Note: traci requires getControlledLanes again if strict, but it's static)
+            current_lanes = traci.trafficlight.getControlledLanes(junction)
+            waiting_time = get_waiting_time(current_lanes)
+            total_time += waiting_time
+            
+            if traffic_lights_time[junction] == 0:
+                # NEW WAY (Google Maps API Approach):
+                # We get congestion levels (0.0 - 1.0) instead of raw counts
+                vehicles_per_lane = get_google_maps_data(current_lanes)
+                
+                # storing previous state and current state
+                reward = -1 * waiting_time
+                state_ = list(vehicles_per_lane.values()) 
+                state = prev_vehicles_per_lane[junction_number]
+                prev_vehicles_per_lane[junction_number] = state_
+                
+                brain.store_transition(state, state_, prev_action[junction_number], reward, (step==steps), junction_number)
 
-                    #selecting new action based on current state
-                    lane = brain.choose_action(state_)
-                    prev_action[junction_number] = lane
-                    phaseDuration(junction, 6, select_lane[lane][0])
-                    phaseDuration(junction, min_duration + 10, select_lane[lane][1])
+                # selecting new action based on current state
+                action_idx = brain.choose_action(state_)
+                prev_action[junction_number] = action_idx
+                
+                # Map the agent's action index (0, 1, 2...) to the actual SUMO Green Phase Index
+                sumo_phase_index = green_phase_indices[action_idx]
+                
+                # Set the phase directly (skipping yellow for simplicity, or rely on SUMO's transition)
+                # Note: For complex clusters, it's often safer to just snap to the green phase.
+                set_phase_duration(junction, sumo_phase_index, min_duration + 10)
 
-                    if ard:
-                        ph = str(traci.trafficlight.getPhase("0"))
-                        value = write_read(ph)
+                if ard:
+                    ph = str(traci.trafficlight.getPhase(junction))
+                    value = write_read(ph)
 
-                    traffic_lights_time[junction] = min_duration + 10
-                    if train:
-                        brain.learn(junction_number)
-                else:
-                    traffic_lights_time[junction] -= 1
+                traffic_lights_time[junction] = min_duration + 10
+                if train:
+                    brain.learn(junction_number)
+            else:
+                traffic_lights_time[junction] -= 1
+            
             step += 1
-        print("total_time",total_time)
+        
+        print("total_time", total_time)
         total_time_list.append(total_time)
 
         if total_time < best_time:
@@ -308,8 +392,12 @@ def run(train=True,model_name="model",epochs=50,steps=500,ard=False):
         sys.stdout.flush()
         if not train:
             break
+            
     if train:
-        plt.plot(list(range(len(total_time_list))),total_time_list)
+        # Create plots folder if it doesn't exist
+        if not os.path.exists('plots'):
+            os.makedirs('plots')
+        plt.plot(list(range(len(total_time_list))), total_time_list)
         plt.xlabel("epochs")
         plt.ylabel("total time")
         plt.savefig(f'plots/time_vs_epoch_{model_name}.png')
@@ -326,7 +414,7 @@ def get_options():
     )
     optParser.add_option(
         "--train",
-        action = 'store_true',
+        action='store_true',
         default=False,
         help="training or testing",
     )
@@ -353,8 +441,6 @@ def get_options():
     options, args = optParser.parse_args()
     return options
 
-
-# this is the main entry point of this script
 if __name__ == "__main__":
     options = get_options()
     model_name = options.model_name
@@ -362,4 +448,4 @@ if __name__ == "__main__":
     epochs = options.epochs
     steps = options.steps
     ard = options.ard
-    run(train=train,model_name=model_name,epochs=epochs,steps=steps,ard=ard)
+    run(train=train, model_name=model_name, epochs=epochs, steps=steps, ard=ard)

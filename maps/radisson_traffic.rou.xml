@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- generated on 2026-02-05T23:01:43.395645+05:30 by Eclipse SUMO netedit 1.26.0
+-->
+
+<routes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/routes_file.xsd">
+    <!-- Vehicles, persons and containers (sorted by depart) -->
+    <flow id="f_0" begin="0.00" end="3600.00" perHour="500.00" from="191495001#2" to="191495043#1" via="191495001#2-AddedOffRampEdge 191495001#3 191494994#0 191494994#1 1264481104 320772275#0 -326065634 320772276#6 320772275#2 1264481106 191495045#2 191495045#3 1035917168#1 1035917168#2 1074781438 320293293#13 747966117 -749369136 191494993#2 191494993#3 191495002#1 191495002#2 1264699050 1264699049 1264699046#0 1264699045 191774924#8 191774924#9 191495043#0 191495043#1-AddedOnRampEdge"/>
+</routes>
