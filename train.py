@@ -259,7 +259,7 @@ def run(train=True, model_name="model", epochs=50, steps=500, ard=False):
     # 2. Get Input Dimensions (Number of Lanes)
     controlled_lanes = traci.trafficlight.getControlledLanes(target_junction)
     # FIX: Use set() to count only UNIQUE lanes (removes duplicates)
-    actual_input_dims = len(set(controlled_lanes))
+    actual_input_dims = len(set(controlled_lanes)) + 1
     print(f"Junction {target_junction} has {actual_input_dims} unique controlled lanes.")
 
     # 3. Get Action Space (Green Phases)
@@ -281,8 +281,10 @@ def run(train=True, model_name="model", epochs=50, steps=500, ard=False):
         else:
             print(f"Phase {i}: SKIPPED (Only {green_lanes} lanes moving - too small)")
             
-    num_actions = len(green_phase_indices)
-    print(f"Total Actions: {num_actions} (Indices: {green_phase_indices})")
+    # num_actions = len(green_phase_indices)
+    num_actions = 2 # 0 = keep, 1 = green
+    # print(f"Total Actions: {num_actions} (Indices: {green_phase_indices})")
+    print(f"Total Actions: {num_actions} (Round Robin Mode)")
     
     if num_actions == 0:
         sys.exit("Error: No green phases detected. Check your map in Netedit.")
@@ -330,7 +332,7 @@ def run(train=True, model_name="model", epochs=50, steps=500, ard=False):
         
         # Initialize state with zeros based on dynamic size
         prev_vehicles_per_lane = {0: [0] * actual_input_dims}
-
+        current_green_time = 0
         while step <= steps:
             traci.simulationStep()
             
@@ -339,40 +341,78 @@ def run(train=True, model_name="model", epochs=50, steps=500, ard=False):
             junction_number = 0 # mapped to our list index
 
             # controlled_lanes was grabbed earlier, re-use it
-            # (Note: traci requires getControlledLanes again if strict, but it's static)
             current_lanes = traci.trafficlight.getControlledLanes(junction)
             waiting_time = get_waiting_time(current_lanes)
             total_time += waiting_time
             
             if traffic_lights_time[junction] == 0:
                 # NEW WAY (Google Maps API Approach):
-                # We get congestion levels (0.0 - 1.0) instead of raw counts
                 vehicles_per_lane = get_google_maps_data(current_lanes)
                 
-                # storing previous state and current state
+                # ==========================================
+                # 1. FIND CURRENT PHASE
+                # ==========================================
+                current_sumo_phase = traci.trafficlight.getPhase(junction)
+                if current_sumo_phase in green_phase_indices:
+                    current_cycle_idx = green_phase_indices.index(current_sumo_phase)
+                else:
+                    current_cycle_idx = 0 # Default fallback
+                # ==========================================
+
+                # 2. CREATE STATE (Vehicles + Current Phase)
                 reward = -1 * waiting_time
                 state_ = list(vehicles_per_lane.values()) 
+                state_.append(current_cycle_idx) # The AI now knows which lane is green!
+                
                 state = prev_vehicles_per_lane[junction_number]
                 prev_vehicles_per_lane[junction_number] = state_
                 
+                # 3. STORE TRANSITION & CHOOSE ACTION
                 brain.store_transition(state, state_, prev_action[junction_number], reward, (step==steps), junction_number)
 
-                # selecting new action based on current state
+                # Action is now 0 (Keep) or 1 (Switch)
                 action_idx = brain.choose_action(state_)
                 prev_action[junction_number] = action_idx
                 
-                # Map the agent's action index (0, 1, 2...) to the actual SUMO Green Phase Index
-                sumo_phase_index = green_phase_indices[action_idx]
+                # ==========================================
+                # 4. APPLY ROUND-ROBIN LOGIC (WITH ANTI-STARVATION)
+                # ==========================================
+                # We force a switch if the AI tries to keep it green for more than 60 seconds
+                if action_idx == 0 and current_green_time < 60:
+                    # KEEP GREEN
+                    next_cycle_idx = current_cycle_idx
+                    sumo_phase_index = green_phase_indices[next_cycle_idx]
+                    current_green_time += (min_duration + 10) # Add time to our tracker
+                    
+                else:
+                    # SWITCH NEXT (or FORCED SWITCH)
+                    # Show Yellow first!
+                    yellow_phase_index = current_sumo_phase + 1 
+                    traci.trafficlight.setPhase(junction, yellow_phase_index)
+                    
+                    # Let the simulation run for 4 seconds so cars can slow down safely
+                    for _ in range(4):
+                        traci.simulationStep()
+                        step += 1
+                        
+                    # Move to the NEXT Green phase
+                    next_cycle_idx = (current_cycle_idx + 1) % len(green_phase_indices)
+                    sumo_phase_index = green_phase_indices[next_cycle_idx]
+                    current_green_time = 0 # Reset tracker for the new lane
+                # ==========================================
                 
-                # Set the phase directly (skipping yellow for simplicity, or rely on SUMO's transition)
-                # Note: For complex clusters, it's often safer to just snap to the green phase.
+                # Set the final green phase directly
                 set_phase_duration(junction, sumo_phase_index, min_duration + 10)
 
+                # Arduino hardware output
                 if ard:
                     ph = str(traci.trafficlight.getPhase(junction))
                     value = write_read(ph)
 
+                # Reset timer
                 traffic_lights_time[junction] = min_duration + 10
+                
+                # Train the brain
                 if train:
                     brain.learn(junction_number)
             else:

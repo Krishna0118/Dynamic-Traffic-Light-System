@@ -102869,10 +102869,17 @@
         <phase duration="6"  state="rrrrrrrrrrrrrrrrrrryyyyyGrrrrrr"/>
     </tlLogic>
     <tlLogic id="cluster_2020642637_2020642641_2020642651_2023505448" type="static" programID="0" offset="0">
-        <phase duration="39" state="rrrrrGGGggrrrrrGGGgg"/>
-        <phase duration="6"  state="rrrrryyyyyrrrrryyyyy"/>
-        <phase duration="39" state="GGGggrrrrrGGGggrrrrr"/>
-        <phase duration="6"  state="yyyyyrrrrryyyyyrrrrr"/>
+        <phase duration="39" state="rrrrrGGGggrrrrrrrrrr"/>
+        <phase duration="6"  state="rrrrryyyyyrrrrrrrrrr"/>
+        
+        <phase duration="39" state="rrrrrrrrrrrrrrrGGGgg"/>
+        <phase duration="6"  state="rrrrrrrrrrrrrrryyyyy"/>
+        
+        <phase duration="39" state="GGGggrrrrrrrrrrrrrrr"/>
+        <phase duration="6"  state="yyyyyrrrrrrrrrrrrrrr"/>
+        
+        <phase duration="39" state="rrrrrrrrrrGGGggrrrrr"/>
+        <phase duration="6"  state="rrrrrrrrrryyyyyrrrrr"/>
     </tlLogic>
     <tlLogic id="joinedS_2023505360_2023505361_2023505364_8389132295" type="actuated" programID="0" offset="0">
         <phase duration="12" state="GGrrrrGGGrrrrrrrrGGGGGrrGG" minDur="13" maxDur="50"/>

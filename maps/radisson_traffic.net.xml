@@ -102859,20 +102859,39 @@
         <phase duration="5"  state="rrrrr"/>
     </tlLogic>
     <tlLogic id="cluster_11103998186_2022007736_3902649080_9459522155" type="static" programID="0" offset="0">
-        <phase duration="20" state="rrrrrrGGGGrrrrrrrrrrrrrrGGGGGrr"/>
-        <phase duration="6"  state="rrrrrryyyyrrrrrrrrrrrrrryyyyyrr"/>
-        <phase duration="6"  state="rrrrrrrrrrGGGrrrrrrrrrrrrrrrrGG"/>
-        <phase duration="6"  state="rrrrrrrrrryyyrrrrrrrrrrrrrrrryy"/>
-        <phase duration="20" state="GGGGggrrrrrrrGGGgggrrrrrrrrrrrr"/>
-        <phase duration="6"  state="yyyyyyrrrrrrryyyyyyrrrrrrrrrrrr"/>
+        <phase duration="20" state="rrrrrrGGGGrrrrrrrrrrrrrrrrrrrrr"/>
+        <phase duration="6"  state="rrrrrryyyyrrrrrrrrrrrrrrrrrrrrr"/>
+        
+        <phase duration="20" state="rrrrrrrrrrrrrrrrrrrrrrrrGGGGGrr"/>
+        <phase duration="6"  state="rrrrrrrrrrrrrrrrrrrrrrrryyyyyrr"/>
+        
+        <phase duration="20" state="rrrrrrrrrrGGGrrrrrrrrrrrrrrrrrr"/>
+        <phase duration="6"  state="rrrrrrrrrryyyrrrrrrrrrrrrrrrrrr"/>
+        
+        <phase duration="20" state="rrrrrrrrrrrrrrrrrrrrrrrrrrrrrGG"/>
+        <phase duration="6"  state="rrrrrrrrrrrrrrrrrrrrrrrrrrrryy"/>
+        
+        <phase duration="20" state="GGGGggrrrrrrrrrrrrrrrrrrrrrrrrr"/>
+        <phase duration="6"  state="yyyyyyrrrrrrrrrrrrrrrrrrrrrrrrr"/>
+        
+        <phase duration="20" state="rrrrrrrrrrrrrGGGgggrrrrrrrrrrrr"/>
+        <phase duration="6"  state="rrrrrrrrrrrrryyyyyyrrrrrrrrrrrr"/>
+        
         <phase duration="20" state="rrrrrrrrrrrrrrrrrrrGGGGgGrrrrrr"/>
         <phase duration="6"  state="rrrrrrrrrrrrrrrrrrryyyyyGrrrrrr"/>
     </tlLogic>
-    <tlLogic id="cluster_2020642637_2020642641_2020642651_2023505448" type="static" programID="0" offset="0">
-        <phase duration="39" state="rrrrrGGGggrrrrrGGGgg"/>
-        <phase duration="6"  state="rrrrryyyyyrrrrryyyyy"/>
-        <phase duration="39" state="GGGggrrrrrGGGggrrrrr"/>
-        <phase duration="6"  state="yyyyyrrrrryyyyyrrrrr"/>
+   <tlLogic id="cluster_2020642637_2020642641_2020642651_2023505448" type="static" programID="0" offset="0">
+        <phase duration="39" state="rrrrrGGGggrrrrrrrrrr"/>
+        <phase duration="6"  state="rrrrryyyyyrrrrrrrrrr"/>
+        
+        <phase duration="39" state="rrrrrrrrrrrrrrrGGGgg"/>
+        <phase duration="6"  state="rrrrrrrrrrrrrrryyyyy"/>
+        
+        <phase duration="39" state="GGGggrrrrrrrrrrrrrrr"/>
+        <phase duration="6"  state="yyyyyrrrrrrrrrrrrrrr"/>
+        
+        <phase duration="39" state="rrrrrrrrrrGGGggrrrrr"/>
+        <phase duration="6"  state="rrrrrrrrrryyyyyrrrrr"/>
     </tlLogic>
     <tlLogic id="joinedS_2023505360_2023505361_2023505364_8389132295" type="actuated" programID="0" offset="0">
         <phase duration="12" state="GGrrrrGGGrrrrrrrrGGGGGrrGG" minDur="13" maxDur="50"/>
