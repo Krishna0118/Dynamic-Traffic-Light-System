@@ -45,3 +45,5 @@ The simulation is built on **SUMO (Simulation of Urban MObility)**, and the traf
 ├── configuration.sumocfg       # SUMO configuration linking map & traffic
 └── requirements.txt            # Python dependencies
 
+python train.py --train -e 200 -m indore_round_robin -s 500
+python train.py -m indore_round_robin -s 500
